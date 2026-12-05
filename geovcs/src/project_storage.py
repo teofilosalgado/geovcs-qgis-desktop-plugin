@@ -30,16 +30,13 @@ def is_geovcs_project_open() -> bool:
 class GeoVCSProjectStorage(QgsProjectStorage):
     """QGIS project storage backed by the GeoVCS ``_qgis_projects`` table."""
 
-    def type(self) -> str:  # noqa: A003 - QGIS API name
+    def type(self) -> str:
         return PROJECT_STORAGE_TYPE
 
-    def visibleName(self) -> str:  # noqa: N802 - QGIS API name
-        return "GeoVCS"
-
-    def isSupportedUri(self, uri: str | None) -> bool:  # noqa: N802 - QGIS API
+    def isSupportedUri(self, uri: str | None) -> bool:
         return project_name_from_uri(uri) is not None
 
-    def listProjects(self, uri: str | None) -> list[str]:  # noqa: N802
+    def listProjects(self, uri: str | None) -> list[str]:
         manager = GeoVCSConnectionManager()
         if not manager.is_connected or not manager.has_qgis_projects_table():
             return []
@@ -54,11 +51,11 @@ class GeoVCSProjectStorage(QgsProjectStorage):
             )
             return []
 
-    def readProject(  # noqa: N802 - QGIS API name
+    def readProject(
         self,
         uri: str | None,
         device,
-        context: QgsReadWriteContext,  # noqa: ARG002 - QGIS API signature
+        context: QgsReadWriteContext,
     ) -> bool:
         name = project_name_from_uri(uri)
         if not name:
@@ -95,11 +92,11 @@ class GeoVCSProjectStorage(QgsProjectStorage):
         device.seek(0)
         return True
 
-    def writeProject(  # noqa: N802 - QGIS API name
+    def writeProject(
         self,
         uri: str | None,
         device,
-        context: QgsReadWriteContext,  # noqa: ARG002 - QGIS API signature
+        context: QgsReadWriteContext,
     ) -> bool:
         name = project_name_from_uri(uri)
         if not name:
@@ -126,7 +123,7 @@ class GeoVCSProjectStorage(QgsProjectStorage):
             )
             return False
 
-    def removeProject(self, uri: str | None) -> bool:  # noqa: N802 - QGIS API
+    def removeProject(self, uri: str | None) -> bool:
         name = project_name_from_uri(uri)
         if not name:
             return False

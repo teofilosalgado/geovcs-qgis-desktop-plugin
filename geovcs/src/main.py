@@ -1,7 +1,7 @@
 from qgis.core import QgsApplication
 from qgis.gui import QgisInterface, QgsGui
 from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtWidgets import QToolBar
+from qgis.PyQt.QtWidgets import QAction, QToolBar
 
 from geovcs.src.browser import GeoVCSDataItemGuiProvider, GeoVCSDataItemProvider
 from geovcs.src.form.dock_version_manager import GeoVCSDockVersionManagerDock
@@ -14,7 +14,8 @@ class GeoVCS:
     def __init__(self, iface: QgisInterface):
         self.iface = iface
         self.toolbar: QToolBar | None = None
-        self.action_show_dock = None
+        self.action_show_dock: QAction | None = None
+        self.action_save_project: QAction | None = None
 
         self.data_item_provider: GeoVCSDataItemProvider | None = None
         self.data_item_gui_provider: GeoVCSDataItemGuiProvider | None = None
@@ -56,15 +57,36 @@ class GeoVCS:
             Qt.DockWidgetArea.RightDockWidgetArea, self.dock_version_manager
         )
 
+        # Setup action_show_dock
         self.action_show_dock = self.dock_version_manager.toggleViewAction()
         if self.action_show_dock and self.toolbar:
+            self.action_show_dock.setObjectName("GeoVCSShowDockAction")
             self.action_show_dock.setText("Version Manager")
+            self.action_show_dock.setToolTip(
+                "Toggle GeoVCS Version Manager dock visibility"
+            )
             self.action_show_dock.setIcon(
                 QgsApplication.getThemeIcon("/dependencies.svg")
             )
             self.toolbar.addAction(self.action_show_dock)
+            self.iface.addPluginToMenu("&GeoVCS", self.action_show_dock)
 
-        self.iface.addPluginToMenu("&GeoVCS", self.action_show_dock)
+        # Setup action_save_project
+        self.action_save_project = QAction(
+            QgsApplication.getThemeIcon("/mActionSharingExport.svg"),
+            "Save Project to GeoVCS...",
+            self.iface.mainWindow(),
+        )
+        if self.action_save_project and self.toolbar:
+            self.action_save_project.setObjectName("GeoVCSSaveProjectAction")
+            self.action_save_project.setToolTip(
+                "Save the current project to the GeoVCS database."
+            )
+            # self.action_save_project.triggered.connect(self._save_project_to_geovcs)
+            self.toolbar.addAction(self.action_save_project)
+            self.iface.addPluginToMenu("&GeoVCS", self.action_save_project)
+
+        # Setup plugin menu
         plugin_menu = self.iface.pluginMenu()
         if plugin_menu:
             for action in plugin_menu.actions():

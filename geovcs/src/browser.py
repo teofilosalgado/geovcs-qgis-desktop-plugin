@@ -169,17 +169,37 @@ class GeoVCSProjectGroupItem(QgsDataCollectionItem):
     def __init__(self, parent: QgsDataItem, path: str):
         super().__init__(parent, "Projects", path, PROVIDER_KEY)
         self.setCapabilitiesV2(Qgis.BrowserItemCapability.Fertile)
-        self.setIcon(QgsApplication.getThemeIcon("/mIconFolderProject.svg"))
+        self._update_icon()
+
+    def _update_icon(self) -> None:
+        manager = GeoVCSConnectionManager()
+        has_table = False
+        if manager.is_connected:
+            try:
+                has_table = manager.has_qgis_projects_table()
+            except Exception:  # noqa: BLE001 - icon state is best effort
+                has_table = False
+
+        if has_table:
+            self.setIcon(QgsApplication.getThemeIcon("/mIconFolderProject.svg"))
+            self.setToolTip("QGIS projects stored in GeoVCS.")
+        else:
+            self.setIcon(QgsApplication.getThemeIcon("/mIconWarning.svg"))
+            self.setToolTip(
+                "The projects table does not exist. Use the context menu to create it."
+            )
 
     def refresh(self, children: list[QgsDataItem] | None = None) -> None:
         # Projects are stored in the database and may have been created,
         # renamed or removed outside the browser. Rebuild the children on
         # every refresh so the list always reflects the table contents.
+        self._update_icon()
         self.depopulate()
         return super().refresh()
 
     def createChildren(self) -> list[QgsDataItem]:  # type: ignore
         self.setState(Qgis.BrowserItemState.Populating)
+        self._update_icon()
 
         items: list[GeoVCSProjectItem] = []
         try:
