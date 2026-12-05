@@ -58,10 +58,64 @@ def refresh_geovcs_browser() -> None:
             return
 
         root_path = f"/{PROVIDER_KEY}"
-        model.refresh(root_path)
-        model.refresh(f"{root_path}/layers")
+
+        # Refresh the leaf groups first. Refreshing the root can rebuild its
+        # children, so doing it last prevents that rebuild from running at the
+        # same time as the group database queries.
         model.refresh(f"{root_path}/projects")
+        model.refresh(f"{root_path}/layers")
+        model.refresh(root_path)
     except Exception:  # noqa: BLE001 - browser synchronization is best effort
+        pass
+
+
+def refresh_geovcs_save_action() -> None:
+    """Synchronize the save action with the current project and connection.
+
+    The action is disabled (and shows a completed icon) when the project that
+    is currently loaded already lives in GeoVCS. Otherwise it is enabled as
+    long as there is an active connection with a projects table.
+    """
+    try:
+        from qgis.core import QgsApplication
+        from qgis.PyQt.QtWidgets import QAction
+        from qgis.utils import iface
+
+        from geovcs.src.model import GeoVCSConnectionManager
+        from geovcs.src.project_storage import is_geovcs_project_open
+
+        if iface is None:
+            return
+
+        main_window = iface.mainWindow()
+        if main_window is None:
+            return
+
+        action = main_window.findChild(QAction, "GeoVCSSaveProjectAction")
+        if action is None:
+            return
+
+        default_icon = QgsApplication.getThemeIcon("/mActionSharingExport.svg")
+
+        if is_geovcs_project_open():
+            action.setIcon(QgsApplication.getThemeIcon("/mTaskComplete.svg"))
+            action.setToolTip("This project is already stored in GeoVCS.")
+            action.setEnabled(False)
+            return
+
+        action.setIcon(default_icon)
+        action.setToolTip("Save the current project to the GeoVCS database.")
+
+        manager = GeoVCSConnectionManager()
+        enabled = False
+        if manager.is_connected:
+            try:
+                enabled = manager.has_qgis_projects_table()
+            except Exception:  # noqa: BLE001 - action state is best effort
+                enabled = False
+
+        action.setEnabled(enabled)
+    except Exception:  # noqa: BLE001 - UI synchronization is best effort
         pass
 
 

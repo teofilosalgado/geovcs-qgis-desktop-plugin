@@ -629,13 +629,17 @@ class GeoVCSConnectionManager(metaclass=GeoVCSConnectionManagerMetaclass):
             )
 
     def has_qgis_projects_table(self) -> bool:
-        result = self._query(query.SELECT__QGIS_PROJECTS_TABLE_EXISTS)
+        # Query the table directly instead of inspecting information_schema.
+        # Dolt may keep information_schema metadata stale for the lifetime of
+        # an OGR connection after the table is created through the plugin,
+        # which would leave both the project list and the save action disabled.
         try:
-            for feature in result:
-                return feature.GetFieldAsInteger64(0) > 0
+            result = self._query(query.CHECK__QGIS_PROJECTS_TABLE)
+        except RuntimeError:
             return False
-        finally:
-            self._release(result)
+
+        self._release(result)
+        return True
 
     def create_qgis_projects_table(self) -> None:
         """Create the project storage table and its audit triggers.

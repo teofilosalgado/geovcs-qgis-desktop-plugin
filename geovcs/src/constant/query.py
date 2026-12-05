@@ -166,14 +166,12 @@ SELECT__DOLT_DIFF = Template(
 )
 
 # sql
-SELECT__QGIS_PROJECTS_TABLE_EXISTS = """
+CHECK__QGIS_PROJECTS_TABLE = """
     SELECT
-        COUNT(*) AS count
+        1 AS table_exists
     FROM
-        information_schema.tables
-    WHERE
-        table_schema = DATABASE()
-        AND table_name = '_qgis_projects'
+        _qgis_projects
+    LIMIT 1
 """
 
 # sql

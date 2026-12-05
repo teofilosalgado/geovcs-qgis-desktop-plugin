@@ -63,7 +63,7 @@
       </sizepolicy>
      </property>
      <property name="text">
-      <string>Project names cannot contain slashes (/), backslashes (), or dots.</string>
+      <string>Project names cannot contain dots (.), forward slashes (/), or backslashes (\).</string>
      </property>
      <property name="wordWrap">
       <bool>true</bool>

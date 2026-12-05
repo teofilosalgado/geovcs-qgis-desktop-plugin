@@ -32,6 +32,7 @@ from geovcs.src.util import (
     busy_cursor,
     get_logo,
     refresh_geovcs_browser,
+    refresh_geovcs_save_action,
     refresh_version_manager_dock,
 )
 
@@ -87,6 +88,7 @@ class GeoVCSLayerItem(QgsLayerItem):
 class GeoVCSLayerGroupItem(QgsDataCollectionItem):
     def __init__(self, parent: QgsDataItem, path: str):
         super().__init__(parent, "Layers", path, PROVIDER_KEY)
+        self.setToolTip("Layers stored in GeoVCS.")
         self.setCapabilitiesV2(Qgis.BrowserItemCapability.Fertile)
         self.setIcon(QgsApplication.getThemeIcon("/dbmanager.svg"))
 
@@ -168,7 +170,9 @@ class GeoVCSProjectItem(QgsDataItem):
 class GeoVCSProjectGroupItem(QgsDataCollectionItem):
     def __init__(self, parent: QgsDataItem, path: str):
         super().__init__(parent, "Projects", path, PROVIDER_KEY)
-        self.setCapabilitiesV2(Qgis.BrowserItemCapability.Fertile)
+        self.setCapabilitiesV2(
+            Qgis.BrowserItemCapability.Fertile | Qgis.BrowserItemCapability.Fast
+        )
         self._update_icon()
 
     def _update_icon(self) -> None:
@@ -191,11 +195,12 @@ class GeoVCSProjectGroupItem(QgsDataCollectionItem):
 
     def refresh(self, children: list[QgsDataItem] | None = None) -> None:
         # Projects are stored in the database and may have been created,
-        # renamed or removed outside the browser. Rebuild the children on
-        # every refresh so the list always reflects the table contents.
+        # renamed or removed outside the browser. Rebuild the children
+        # synchronously so a save is reflected immediately instead of relying
+        # on an asynchronous browser population that can finish out of order.
         self._update_icon()
         self.depopulate()
-        return super().refresh()
+        return super().refresh(self.createChildren())
 
     def createChildren(self) -> list[QgsDataItem]:  # type: ignore
         self.setState(Qgis.BrowserItemState.Populating)
@@ -228,7 +233,9 @@ class GeoVCSProjectGroupItem(QgsDataCollectionItem):
 class GeoVCSConnectionsRootItem(QgsConnectionsRootItem):
     def __init__(self, parent):
         super().__init__(parent, PROVIDER_KEY, f"/{PROVIDER_KEY}", PROVIDER_KEY)
-        self.setCapabilitiesV2(Qgis.BrowserItemCapability.Fertile)
+        self.setCapabilitiesV2(
+            Qgis.BrowserItemCapability.Fertile | Qgis.BrowserItemCapability.Fast
+        )
         self._update_name()
 
     def _update_name(self):
@@ -363,6 +370,7 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
 
     def _refresh(self, item: GeoVCSConnectionsRootItem):
         item.refresh()
+        refresh_geovcs_save_action()
 
     @staticmethod
     def _has_qgis_projects_table() -> bool:
@@ -384,6 +392,7 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
             # lists any projects already present in the new table.
             item.depopulate()
             item.refresh()
+            refresh_geovcs_save_action()
             refresh_geovcs_browser()
         except Exception as exception:  # noqa: BLE001 - surfaced to the user
             QgsMessageLog.logMessage(
@@ -443,6 +452,9 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
                 "GeoVCS - Open Project Failed",
                 f"Could not open project '{item.project_name}'.",
             )
+            return
+
+        refresh_geovcs_save_action()
 
     @staticmethod
     def _refresh_version_manager():
@@ -500,6 +512,7 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
         except Exception:  # noqa: BLE001 - iface may be unavailable
             pass
         item.refresh()
+        refresh_geovcs_save_action()
         self._refresh_version_manager()
 
     def _disconnect(self, item: GeoVCSConnectionsRootItem):
@@ -523,6 +536,7 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
             pass
         item.depopulate()
         item.refresh()
+        refresh_geovcs_save_action()
         self._refresh_version_manager()
 
     def _history(self, item: GeoVCSConnectionsRootItem):
