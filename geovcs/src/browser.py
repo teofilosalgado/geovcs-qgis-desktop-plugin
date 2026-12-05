@@ -171,6 +171,13 @@ class GeoVCSProjectGroupItem(QgsDataCollectionItem):
         self.setCapabilitiesV2(Qgis.BrowserItemCapability.Fertile)
         self.setIcon(QgsApplication.getThemeIcon("/mIconFolderProject.svg"))
 
+    def refresh(self, children: list[QgsDataItem] | None = None) -> None:
+        # Projects are stored in the database and may have been created,
+        # renamed or removed outside the browser. Rebuild the children on
+        # every refresh so the list always reflects the table contents.
+        self.depopulate()
+        return super().refresh()
+
     def createChildren(self) -> list[QgsDataItem]:  # type: ignore
         self.setState(Qgis.BrowserItemState.Populating)
 
@@ -242,26 +249,12 @@ class GeoVCSConnectionsRootItem(QgsConnectionsRootItem):
         group_layers_path = posixpath.join(self.path(), "layers")
         group_layers_item = GeoVCSLayerGroupItem(self, group_layers_path)
 
-        items: list[QgsDataItem] = [group_layers_item]
-
-        try:
-            # Projects are only exposed when the storage table exists. When it
-            # is missing the user is offered a context-menu action to create it.
-            if GeoVCSConnectionManager().has_qgis_projects_table():
-                group_projects_path = posixpath.join(self.path(), "projects")
-                items.append(
-                    GeoVCSProjectGroupItem(self, group_projects_path)
-                )
-        except Exception as exception:  # noqa: BLE001 - browser must not crash
-            QgsMessageLog.logMessage(
-                f"Unable to inspect the GeoVCS project table: {exception}",
-                "GeoVCS",
-                Qgis.MessageLevel.Critical,
-            )
+        group_projects_path = posixpath.join(self.path(), "projects")
+        group_projects_item = GeoVCSProjectGroupItem(self, group_projects_path)
 
         self.setState(Qgis.BrowserItemState.Populated)
 
-        return items
+        return [group_layers_item, group_projects_item]
 
 
 class GeoVCSDataItemProvider(QgsDataItemProvider):
@@ -326,17 +319,6 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
                 action_history.triggered.connect(lambda: self._history(item))
                 menu.addAction(action_history)
 
-                if not self._has_qgis_projects_table():
-                    action_create_projects = QAction(
-                        QgsApplication.getThemeIcon("/mActionAdd.svg"),
-                        "Create QGIS Projects Table",
-                        menu,
-                    )
-                    action_create_projects.triggered.connect(
-                        lambda: self._create_qgis_projects_table(item)
-                    )
-                    menu.addAction(action_create_projects)
-
                 action_disconnect = QAction(
                     QgsApplication.getThemeIcon("/mActionRemove.svg"),
                     "Disconnect",
@@ -344,6 +326,20 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
                 )
                 action_disconnect.triggered.connect(lambda: self._disconnect(item))
                 menu.addAction(action_disconnect)
+
+        if isinstance(item, GeoVCSProjectGroupItem) and (
+            GeoVCSConnectionManager().is_connected
+            and not self._has_qgis_projects_table()
+        ):
+            action_create_projects = QAction(
+                QgsApplication.getThemeIcon("/mActionAdd.svg"),
+                "Create QGIS Projects Table",
+                menu,
+            )
+            action_create_projects.triggered.connect(
+                lambda: self._create_qgis_projects_table(item)
+            )
+            menu.addAction(action_create_projects)
 
     def _refresh(self, item: GeoVCSConnectionsRootItem):
         item.refresh()
@@ -358,16 +354,14 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
         except Exception:  # noqa: BLE001 - menu building is best effort
             return False
 
-    def _create_qgis_projects_table(self, item: GeoVCSConnectionsRootItem):
+    def _create_qgis_projects_table(self, item: QgsDataItem):
         manager = GeoVCSConnectionManager()
         try:
             with busy_cursor():
                 manager.create_qgis_projects_table()
 
-            # A table created outside Dolt's tracked history must still be
-            # visible in the browser immediately. Depopulating the root makes
-            # the next refresh run createChildren again (scenario 2), which
-            # adds the Projects group even though the list is still empty.
+            # Reload the Projects group so it immediately runs scenario 2 and
+            # lists any projects already present in the new table.
             item.depopulate()
             item.refresh()
             refresh_geovcs_browser()
