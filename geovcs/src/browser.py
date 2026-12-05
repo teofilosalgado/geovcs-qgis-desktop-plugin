@@ -10,9 +10,10 @@ from qgis.core import (
     QgsDataItemProvider,
     QgsLayerItem,
     QgsMessageLog,
+    QgsProject,
 )
 from qgis.gui import QgsDataItemGuiProvider
-from qgis.PyQt.QtWidgets import QAction, QDialog
+from qgis.PyQt.QtWidgets import QAction, QDialog, QMessageBox
 from qgis.utils import iface
 
 from geovcs.src.constant import PROVIDER_KEY
@@ -26,7 +27,13 @@ from geovcs.src.model import (
     GeoVCSConnectionManager,
     GeoVCSLayer,
 )
-from geovcs.src.util import get_logo, refresh_version_manager_dock
+from geovcs.src.project_storage import project_uri
+from geovcs.src.util import (
+    busy_cursor,
+    get_logo,
+    refresh_geovcs_browser,
+    refresh_version_manager_dock,
+)
 
 
 class GeoVCSLayerItem(QgsLayerItem):
@@ -145,7 +152,9 @@ class GeoVCSLayerGroupItem(QgsDataCollectionItem):
 
 class GeoVCSProjectItem(QgsDataItem):
     def __init__(self, parent: QgsDataItem, name: str, path: str):
-        super().__init__(Qgis.BrowserItemType.Custom, parent, name, path, PROVIDER_KEY)
+        super().__init__(Qgis.BrowserItemType.Project, parent, name, path, PROVIDER_KEY)
+
+        self.project_name: str = name
 
         self.setIcon(QgsApplication.getThemeIcon("/mIconQgsProjectFile.svg"))
 
@@ -165,13 +174,28 @@ class GeoVCSProjectGroupItem(QgsDataCollectionItem):
     def createChildren(self) -> list[QgsDataItem]:  # type: ignore
         self.setState(Qgis.BrowserItemState.Populating)
 
-        dummy_name = "[Empty]"
-        dummy_path = posixpath.join(self.path(), dummy_name)
-        dummy_item = GeoVCSProjectItem(self, dummy_name, dummy_path)
+        items: list[GeoVCSProjectItem] = []
+        try:
+            manager = GeoVCSConnectionManager()
+            if manager.is_connected and manager.has_qgis_projects_table():
+                for project_name in manager.get_qgis_projects():
+                    items.append(
+                        GeoVCSProjectItem(
+                            self,
+                            project_name,
+                            posixpath.join(self.path(), project_name),
+                        )
+                    )
+        except Exception as exception:  # noqa: BLE001 - browser must not crash
+            QgsMessageLog.logMessage(
+                f"Unable to list GeoVCS projects: {exception}",
+                "GeoVCS",
+                Qgis.MessageLevel.Critical,
+            )
+            items = []
 
         self.setState(Qgis.BrowserItemState.Populated)
-
-        return [dummy_item]
+        return items
 
 
 class GeoVCSConnectionsRootItem(QgsConnectionsRootItem):
@@ -218,12 +242,26 @@ class GeoVCSConnectionsRootItem(QgsConnectionsRootItem):
         group_layers_path = posixpath.join(self.path(), "layers")
         group_layers_item = GeoVCSLayerGroupItem(self, group_layers_path)
 
-        group_projects_path = posixpath.join(self.path(), "projects")
-        group_projects_item = GeoVCSProjectGroupItem(self, group_projects_path)
+        items: list[QgsDataItem] = [group_layers_item]
+
+        try:
+            # Projects are only exposed when the storage table exists. When it
+            # is missing the user is offered a context-menu action to create it.
+            if GeoVCSConnectionManager().has_qgis_projects_table():
+                group_projects_path = posixpath.join(self.path(), "projects")
+                items.append(
+                    GeoVCSProjectGroupItem(self, group_projects_path)
+                )
+        except Exception as exception:  # noqa: BLE001 - browser must not crash
+            QgsMessageLog.logMessage(
+                f"Unable to inspect the GeoVCS project table: {exception}",
+                "GeoVCS",
+                Qgis.MessageLevel.Critical,
+            )
 
         self.setState(Qgis.BrowserItemState.Populated)
 
-        return [group_layers_item, group_projects_item]
+        return items
 
 
 class GeoVCSDataItemProvider(QgsDataItemProvider):
@@ -242,6 +280,12 @@ class GeoVCSDataItemProvider(QgsDataItemProvider):
 class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
     def name(self):
         return "GeoVCS"
+
+    def handleDoubleClick(self, item, context):
+        if isinstance(item, GeoVCSProjectItem):
+            self._open_project(item)
+            return True
+        return False
 
     def populateContextMenu(self, item, menu, selectedItems, context):
         if menu is None:
@@ -282,6 +326,17 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
                 action_history.triggered.connect(lambda: self._history(item))
                 menu.addAction(action_history)
 
+                if not self._has_qgis_projects_table():
+                    action_create_projects = QAction(
+                        QgsApplication.getThemeIcon("/mActionAdd.svg"),
+                        "Create QGIS Projects Table",
+                        menu,
+                    )
+                    action_create_projects.triggered.connect(
+                        lambda: self._create_qgis_projects_table(item)
+                    )
+                    menu.addAction(action_create_projects)
+
                 action_disconnect = QAction(
                     QgsApplication.getThemeIcon("/mActionRemove.svg"),
                     "Disconnect",
@@ -292,6 +347,88 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
 
     def _refresh(self, item: GeoVCSConnectionsRootItem):
         item.refresh()
+
+    @staticmethod
+    def _has_qgis_projects_table() -> bool:
+        manager = GeoVCSConnectionManager()
+        if not manager.is_connected:
+            return False
+        try:
+            return manager.has_qgis_projects_table()
+        except Exception:  # noqa: BLE001 - menu building is best effort
+            return False
+
+    def _create_qgis_projects_table(self, item: GeoVCSConnectionsRootItem):
+        manager = GeoVCSConnectionManager()
+        try:
+            with busy_cursor():
+                manager.create_qgis_projects_table()
+
+            # A table created outside Dolt's tracked history must still be
+            # visible in the browser immediately. Depopulating the root makes
+            # the next refresh run createChildren again (scenario 2), which
+            # adds the Projects group even though the list is still empty.
+            item.depopulate()
+            item.refresh()
+            refresh_geovcs_browser()
+        except Exception as exception:  # noqa: BLE001 - surfaced to the user
+            QgsMessageLog.logMessage(
+                f"Unable to create the QGIS projects table: {exception}",
+                "GeoVCS",
+                Qgis.MessageLevel.Critical,
+            )
+            QMessageBox.critical(
+                None,
+                "GeoVCS - Table Creation Failed",
+                f"Could not create the QGIS projects table:\n\n{exception}",
+            )
+            return
+
+        try:
+            iface.messageBar().pushMessage(  # type: ignore
+                "GeoVCS - Projects Ready",
+                "The QGIS projects table and its audit triggers were created successfully.",
+                Qgis.MessageLevel.Success,
+            )
+        except Exception:  # noqa: BLE001 - iface may be unavailable
+            pass
+
+    def _open_project(self, item: GeoVCSProjectItem):
+        if not GeoVCSConnectionManager().is_connected:
+            QMessageBox.warning(
+                None,
+                "GeoVCS - Open Project",
+                "Connect to a GeoVCS database before opening a project.",
+            )
+            return
+
+        uri = project_uri(item.project_name)
+        try:
+            with busy_cursor():
+                opened = (
+                    iface.addProject(uri)
+                    if iface is not None
+                    else QgsProject.instance().read(uri)
+                )
+        except Exception as exception:  # noqa: BLE001 - surfaced to the user
+            QgsMessageLog.logMessage(
+                f"Unable to open GeoVCS project '{item.project_name}': {exception}",
+                "GeoVCS",
+                Qgis.MessageLevel.Critical,
+            )
+            QMessageBox.critical(
+                None,
+                "GeoVCS - Open Project Failed",
+                f"Could not open project '{item.project_name}':\n\n{exception}",
+            )
+            return
+
+        if not opened:
+            QMessageBox.critical(
+                None,
+                "GeoVCS - Open Project Failed",
+                f"Could not open project '{item.project_name}'.",
+            )
 
     @staticmethod
     def _refresh_version_manager():

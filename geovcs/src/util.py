@@ -60,6 +60,7 @@ def refresh_geovcs_browser() -> None:
         root_path = f"/{PROVIDER_KEY}"
         model.refresh(root_path)
         model.refresh(f"{root_path}/layers")
+        model.refresh(f"{root_path}/projects")
     except Exception:  # noqa: BLE001 - browser synchronization is best effort
         pass
 

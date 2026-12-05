@@ -12,6 +12,7 @@ from qgis.utils import iface
 from geovcs.src.constant import FORM_DIRECTORY_PATH, regex
 from geovcs.src.form import GeoVCSDialogCreateBranch, GeoVCSDialogMergeBranch
 from geovcs.src.model import GeoVCSConnectionManager
+from geovcs.src.project_storage import is_geovcs_project_open
 from geovcs.src.util import busy_cursor, refresh_geovcs_browser
 
 FORM_FILE = os.path.join(FORM_DIRECTORY_PATH, "dock_version_manager.ui")
@@ -113,6 +114,12 @@ class GeoVCSDockVersionManagerDock(QDockWidget, FORM_CLASS):
         if not GeoVCSConnectionManager().is_connected:
             self._update_connection_state()
             return
+
+        # A project opened from the GeoVCS project storage must keep the dock
+        # active even when the map contains no GeoVCS layer. The versioning
+        # actions apply to the database as a whole, not only to its layers.
+        if is_geovcs_project_open():
+            self.setEnabled(True)
 
         self._update_branches()
         self._update_changes()

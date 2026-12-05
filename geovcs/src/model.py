@@ -17,6 +17,7 @@ from qgis.core import (
 from qgis.utils import iface
 
 from geovcs.src.constant import (
+    MIGRATION_DIRECTORY_PATH,
     SETTINGS_BASE_KEY,
     SETTINGS_CONNECTION_KEY,
     query,
@@ -617,7 +618,7 @@ class GeoVCSConnectionManager(metaclass=GeoVCSConnectionManagerMetaclass):
             if layer is None:
                 continue
 
-            if layer.GetName() == "qgis_projects":
+            if layer.GetName().startswith("_"):
                 continue
 
             yield GeoVCSLayerInfo(
@@ -626,6 +627,81 @@ class GeoVCSConnectionManager(metaclass=GeoVCSConnectionManagerMetaclass):
                 key_column=layer.GetFIDColumn(),
                 geometry_type=layer.GetGeomType(),
             )
+
+    def has_qgis_projects_table(self) -> bool:
+        result = self._query(query.SELECT__QGIS_PROJECTS_TABLE_EXISTS)
+        try:
+            for feature in result:
+                return feature.GetFieldAsInteger64(0) > 0
+            return False
+        finally:
+            self._release(result)
+
+    def create_qgis_projects_table(self) -> None:
+        """Create the project storage table and its audit triggers.
+
+        The migration file only uses standalone statements, so it can be split
+        on semicolons before being sent through OGR. This keeps the SQL in a
+        versioned asset instead of embedding DDL in Python.
+        """
+        migration_path = os.path.join(
+            MIGRATION_DIRECTORY_PATH,
+            "v01_qgis_projects.sql",
+        )
+        with open(migration_path, encoding="utf-8") as migration_file:
+            script = migration_file.read()
+
+        for statement in script.split(";"):
+            statement = statement.strip()
+            if statement:
+                self._execute(statement)
+
+    def get_qgis_projects(self) -> Generator[str, None, None]:
+        result = self._query(query.SELECT__QGIS_PROJECTS)
+        try:
+            for feature in result:
+                yield feature.GetFieldAsString("name")
+        finally:
+            self._release(result)
+
+    def read_qgis_project(self, name: str) -> bytes | None:
+        result = self._query(
+            query.SELECT__QGIS_PROJECT_CONTENT.substitute(
+                name=_escape_sql_literal(name)
+            )
+        )
+        try:
+            feature = next(iter(result), None)
+            if feature is None:
+                return None
+
+            field_index = feature.GetFieldIndex("content")
+            if field_index < 0 or not feature.IsFieldSetAndNotNull(field_index):
+                return None
+
+            return bytes(feature.GetFieldAsBinary(field_index))
+        finally:
+            self._release(result)
+
+    def write_qgis_project(self, name: str, content: bytes) -> None:
+        name = (name or "").strip()
+        if not name:
+            raise RuntimeError("A project name is required.")
+        if isinstance(content, str):
+            content = content.encode("utf-8")
+
+        content_hex = bytes(content).hex()
+        self._execute(
+            query.UPSERT__QGIS_PROJECT_CONTENT.substitute(
+                name=_escape_sql_literal(name),
+                content=content_hex,
+            )
+        )
+
+    def delete_qgis_project(self, name: str) -> None:
+        self._execute(
+            query.DELETE__QGIS_PROJECT.substitute(name=_escape_sql_literal(name))
+        )
 
     def get_changes(self) -> Generator[GeoVCSChange, None, None]:
         result = self._query(query.SELECT__DOLT_STATUS)

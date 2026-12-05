@@ -6,6 +6,7 @@ from qgis.PyQt.QtWidgets import QToolBar
 from geovcs.src.browser import GeoVCSDataItemGuiProvider, GeoVCSDataItemProvider
 from geovcs.src.form.dock_version_manager import GeoVCSDockVersionManagerDock
 from geovcs.src.model import GeoVCSConnectionManager
+from geovcs.src.project_storage import GeoVCSProjectStorage
 from geovcs.src.util import get_logo
 
 
@@ -18,6 +19,7 @@ class GeoVCS:
         self.data_item_provider: GeoVCSDataItemProvider | None = None
         self.data_item_gui_provider: GeoVCSDataItemGuiProvider | None = None
         self.dock_version_manager: GeoVCSDockVersionManagerDock | None = None
+        self.project_storage: GeoVCSProjectStorage | None = None
 
     def initGui(self):
         # The connection manager is a process-wide singleton, so after a
@@ -27,6 +29,16 @@ class GeoVCS:
             GeoVCSConnectionManager().restore()
         except Exception:  # noqa: BLE001 - plugin must still load
             pass
+
+        # Register the GeoVCS project storage before any project can be read,
+        # so QGIS routes ``geovcs:<name>`` URIs to the database backend.
+        try:
+            self.project_storage = GeoVCSProjectStorage()
+            QgsApplication.projectStorageRegistry().registerProjectStorage(
+                self.project_storage
+            )
+        except Exception:  # noqa: BLE001 - plugin must still load
+            self.project_storage = None
 
         self.toolbar = self.iface.addToolBar("GeoVCS")
         if self.toolbar:
@@ -77,6 +89,15 @@ class GeoVCS:
             self.iface.removeDockWidget(self.dock_version_manager)
             self.dock_version_manager.deleteLater()
             self.dock_version_manager = None
+
+        if self.project_storage:
+            try:
+                QgsApplication.projectStorageRegistry().unregisterProjectStorage(
+                    self.project_storage
+                )
+            except Exception:  # noqa: BLE001 - unloading must always finish
+                pass
+            self.project_storage = None
 
         if self.data_item_provider and data_item_provider_registry:
             data_item_provider_registry.removeProvider(self.data_item_provider)

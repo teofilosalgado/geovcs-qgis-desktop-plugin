@@ -164,3 +164,54 @@ SELECT__DOLT_DIFF = Template(
         DOLT_DIFF('$commit~', '$commit', '$table_name')
 """
 )
+
+# sql
+SELECT__QGIS_PROJECTS_TABLE_EXISTS = """
+    SELECT
+        COUNT(*) AS count
+    FROM
+        information_schema.tables
+    WHERE
+        table_schema = DATABASE()
+        AND table_name = '_qgis_projects'
+"""
+
+# sql
+SELECT__QGIS_PROJECTS = """
+    SELECT
+        name
+    FROM
+        _qgis_projects
+    ORDER BY
+        name ASC
+"""
+
+SELECT__QGIS_PROJECT_CONTENT = Template(
+    # sql
+    """
+    SELECT
+        content
+    FROM
+        _qgis_projects
+    WHERE
+        name = '$name'
+    LIMIT 1
+"""
+)
+
+UPSERT__QGIS_PROJECT_CONTENT = Template(
+    # sql
+    """
+    INSERT INTO _qgis_projects (name, content)
+    VALUES ('$name', X'$content')
+    ON DUPLICATE KEY UPDATE content = X'$content'
+"""
+)
+
+DELETE__QGIS_PROJECT = Template(
+    # sql
+    """
+    DELETE FROM _qgis_projects
+    WHERE name = '$name'
+"""
+)
