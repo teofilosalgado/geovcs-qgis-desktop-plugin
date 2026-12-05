@@ -39,32 +39,62 @@ def safe_text(value: Any, length: int | None = None) -> str:
     return text[:length] if length is not None else text
 
 
-def refresh_geovcs_browser() -> None:
-    """Refresh the GeoVCS root item and its layer tree in the QGIS Browser.
+def _find_geovcs_browser_item(relative_path: str):
+    """Return an existing GeoVCS browser item without creating a new one."""
+    from qgis.utils import iface
 
-    The root item name includes the active branch and every layer URI contains
-    the branch as well, so both must be rebuilt after a checkout.
+    from geovcs.src.constant import PROVIDER_KEY
+
+    if iface is None:
+        return None
+
+    model = iface.browserModel()
+    if model is None:
+        return None
+
+    index = model.findPath(f"/{PROVIDER_KEY}/{relative_path}".rstrip("/"))
+    if not index.isValid():
+        return None
+
+    return model.dataItem(index)
+
+
+def refresh_geovcs_root_label() -> None:
+    """Update the root connection/branch label without rebuilding children.
+
+    Rebuilding the root creates new group items and can add duplicate groups
+    to the browser tree, so only the displayed name is refreshed here.
     """
     try:
-        from qgis.utils import iface
+        item = _find_geovcs_browser_item("")
+        if item is not None:
+            item.update_label()
+    except Exception:  # noqa: BLE001 - browser synchronization is best effort
+        pass
 
-        from geovcs.src.constant import PROVIDER_KEY
 
-        if iface is None:
-            return
+def refresh_geovcs_layers() -> None:
+    """Refresh the existing GeoVCS Layers group in place."""
+    try:
+        item = _find_geovcs_browser_item("layers")
+        if item is not None:
+            item.refresh()
+    except Exception:  # noqa: BLE001 - browser synchronization is best effort
+        pass
 
-        model = iface.browserModel()
-        if model is None:
-            return
 
-        root_path = f"/{PROVIDER_KEY}"
+def refresh_geovcs_projects() -> None:
+    """Refresh only the existing GeoVCS Projects group.
 
-        # Refresh the leaf groups first. Refreshing the root can rebuild its
-        # children, so doing it last prevents that rebuild from running at the
-        # same time as the group database queries.
-        model.refresh(f"{root_path}/projects")
-        model.refresh(f"{root_path}/layers")
-        model.refresh(root_path)
+    Saving a project must not rebuild the browser root: rebuilding it creates
+    new group items and can end up adding a second ``GeoVCSProjectGroupItem``
+    under the root. When the group is already present, refreshing it in place
+    is enough to make the newly saved project visible.
+    """
+    try:
+        item = _find_geovcs_browser_item("projects")
+        if item is not None:
+            item.refresh()
     except Exception:  # noqa: BLE001 - browser synchronization is best effort
         pass
 

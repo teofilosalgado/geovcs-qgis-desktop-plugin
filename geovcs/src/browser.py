@@ -31,7 +31,6 @@ from geovcs.src.project_storage import project_uri
 from geovcs.src.util import (
     busy_cursor,
     get_logo,
-    refresh_geovcs_browser,
     refresh_geovcs_save_action,
     refresh_version_manager_dock,
 )
@@ -238,15 +237,27 @@ class GeoVCSConnectionsRootItem(QgsConnectionsRootItem):
         )
         self._update_name()
 
-    def _update_name(self):
+    def _connection_label(self) -> str:
         manager = GeoVCSConnectionManager()
         if manager.is_connected:
-            self.setState(Qgis.BrowserItemState.NotPopulated)
-            self.setName(
+            return (
                 f"GeoVCS at {manager.username}@{manager.database}/{manager.branch}"
             )
+        return "GeoVCS"
+
+    def update_label(self) -> None:
+        """Update the displayed connection/branch label only.
+
+        Unlike ``_update_name`` this does not touch the item state and
+        therefore never triggers a repopulation of the root item.
+        """
+        self.setName(self._connection_label())
+
+    def _update_name(self):
+        self.setName(self._connection_label())
+        if GeoVCSConnectionManager().is_connected:
+            self.setState(Qgis.BrowserItemState.NotPopulated)
         else:
-            self.setName("GeoVCS")
             self.setState(Qgis.BrowserItemState.Populated)
 
     def icon(self):
@@ -393,7 +404,6 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
             item.depopulate()
             item.refresh()
             refresh_geovcs_save_action()
-            refresh_geovcs_browser()
         except Exception as exception:  # noqa: BLE001 - surfaced to the user
             QgsMessageLog.logMessage(
                 f"Unable to create the QGIS projects table: {exception}",

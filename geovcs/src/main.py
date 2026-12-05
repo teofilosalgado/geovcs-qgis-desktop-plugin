@@ -7,15 +7,11 @@ from geovcs.src.browser import GeoVCSDataItemGuiProvider, GeoVCSDataItemProvider
 from geovcs.src.form import GeoVCSDialogSaveProject
 from geovcs.src.form.dock_version_manager import GeoVCSDockVersionManagerDock
 from geovcs.src.model import GeoVCSConnectionManager
-from geovcs.src.project_storage import (
-    GeoVCSProjectStorage,
-    is_geovcs_project_open,
-    project_uri,
-)
+from geovcs.src.project_storage import GeoVCSProjectStorage, project_uri
 from geovcs.src.util import (
     busy_cursor,
     get_logo,
-    refresh_geovcs_browser,
+    refresh_geovcs_projects,
     refresh_geovcs_save_action,
 )
 
@@ -121,19 +117,6 @@ class GeoVCS:
     def _on_project_file_name_changed(self):
         refresh_geovcs_save_action()
 
-    def _can_save_project_to_geovcs(self) -> bool:
-        if is_geovcs_project_open():
-            return False
-
-        manager = GeoVCSConnectionManager()
-        if not manager.is_connected:
-            return False
-
-        try:
-            return manager.has_qgis_projects_table()
-        except Exception:  # noqa: BLE001 - action state is best effort
-            return False
-
     def _default_project_name(self) -> str:
         project = QgsProject.instance()
 
@@ -150,16 +133,6 @@ class GeoVCS:
     def _save_project_to_geovcs(self):
         parent = self.iface.mainWindow()
         manager = GeoVCSConnectionManager()
-
-        if not self._can_save_project_to_geovcs():
-            refresh_geovcs_save_action()
-            QMessageBox.warning(
-                parent,
-                "GeoVCS - Save Project",
-                "Connect to a GeoVCS database with a projects table before "
-                "saving a project.",
-            )
-            return
 
         initial_name = self._default_project_name()
 
@@ -218,7 +191,7 @@ class GeoVCS:
                 QgsProject.instance().setFileName(target_uri)
 
             refresh_geovcs_save_action()
-            refresh_geovcs_browser()
+            refresh_geovcs_projects()
             try:
                 self.iface.messageBar().pushMessage(
                     "GeoVCS - Project Saved",

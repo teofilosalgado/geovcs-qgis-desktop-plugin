@@ -13,7 +13,12 @@ from geovcs.src.constant import FORM_DIRECTORY_PATH, regex
 from geovcs.src.form import GeoVCSDialogCreateBranch, GeoVCSDialogMergeBranch
 from geovcs.src.model import GeoVCSConnectionManager
 from geovcs.src.project_storage import is_geovcs_project_open
-from geovcs.src.util import busy_cursor, refresh_geovcs_browser
+from geovcs.src.util import (
+    busy_cursor,
+    refresh_geovcs_layers,
+    refresh_geovcs_projects,
+    refresh_geovcs_root_label,
+)
 
 FORM_FILE = os.path.join(FORM_DIRECTORY_PATH, "dock_version_manager.ui")
 
@@ -199,8 +204,11 @@ class GeoVCSDockVersionManagerDock(QDockWidget, FORM_CLASS):
         self._update_branches()
         self._update_changes()
         # Update the Browser root label (which includes the branch name) and
-        # rebuild the layer items using the new branch URI.
-        refresh_geovcs_browser()
+        # rebuild the layer items using the new branch URI. The root itself is
+        # never rebuilt, to avoid duplicating its group children.
+        refresh_geovcs_root_label()
+        refresh_geovcs_layers()
+        refresh_geovcs_projects()
 
     def merge_branch(self):
         if not GeoVCSConnectionManager().is_connected:
