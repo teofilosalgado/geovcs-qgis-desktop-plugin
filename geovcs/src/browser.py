@@ -21,16 +21,18 @@ from geovcs.src.form import (
     GeoVCSDialogConnectionCreate,
     GeoVCSDialogConnectionEdit,
     GeoVCSDialogHistory,
+    GeoVCSDialogSaveProject,
 )
 from geovcs.src.model import (
     GeoVCSConnection,
     GeoVCSConnectionManager,
     GeoVCSLayer,
 )
-from geovcs.src.project_storage import project_uri
+from geovcs.src.project_storage import project_name_from_uri, project_uri
 from geovcs.src.util import (
     busy_cursor,
     get_logo,
+    refresh_geovcs_projects,
     refresh_geovcs_save_action,
     refresh_version_manager_dock,
 )
@@ -240,9 +242,7 @@ class GeoVCSConnectionsRootItem(QgsConnectionsRootItem):
     def _connection_label(self) -> str:
         manager = GeoVCSConnectionManager()
         if manager.is_connected:
-            return (
-                f"GeoVCS at {manager.username}@{manager.database}/{manager.branch}"
-            )
+            return f"GeoVCS at {manager.username}@{manager.database}/{manager.branch}"
         return "GeoVCS"
 
     def update_label(self) -> None:
@@ -365,6 +365,23 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
                 action_disconnect.triggered.connect(lambda: self._disconnect(item))
                 menu.addAction(action_disconnect)
 
+        if isinstance(item, GeoVCSProjectItem):
+            action_rename = QAction(
+                QgsApplication.getThemeIcon("/mActionToggleEditing.svg"),
+                "Rename...",
+                menu,
+            )
+            action_rename.triggered.connect(lambda: self._rename_project(item))
+            menu.addAction(action_rename)
+
+            action_delete = QAction(
+                QgsApplication.getThemeIcon("/mActionRemove.svg"),
+                "Delete",
+                menu,
+            )
+            action_delete.triggered.connect(lambda: self._delete_project(item))
+            menu.addAction(action_delete)
+
         if isinstance(item, GeoVCSProjectGroupItem) and (
             GeoVCSConnectionManager().is_connected
             and not self._has_qgis_projects_table()
@@ -421,6 +438,132 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
             iface.messageBar().pushMessage(  # type: ignore
                 "GeoVCS - Projects Ready",
                 "The QGIS projects table and its audit triggers were created successfully.",
+                Qgis.MessageLevel.Success,
+            )
+        except Exception:  # noqa: BLE001 - iface may be unavailable
+            pass
+
+    @staticmethod
+    def _project_dialog_parent():
+        return iface.mainWindow() if iface is not None else None
+
+    def _report_project_error(self, title: str, exception: Exception) -> None:
+        message = f"{type(exception).__name__}: {exception}"
+        QgsMessageLog.logMessage(message, "GeoVCS", Qgis.MessageLevel.Critical)
+        QMessageBox.critical(
+            self._project_dialog_parent(),
+            f"GeoVCS - {title}",
+            f"Could not complete the operation:\n\n{message}",
+        )
+
+    def _rename_project(self, item: GeoVCSProjectItem):
+        manager = GeoVCSConnectionManager()
+        parent = self._project_dialog_parent()
+        old_name = item.project_name
+
+        if not manager.is_connected:
+            QMessageBox.warning(
+                parent,
+                "GeoVCS - Rename Project",
+                "Connect to a GeoVCS database before renaming a project.",
+            )
+            return
+
+        new_name, ok = GeoVCSDialogSaveProject.execute(
+            old_name,
+            parent,
+            window_title="GeoVCS - Rename Project",
+        )
+        if not ok or not new_name:
+            return
+
+        new_name = new_name.strip()
+        if new_name == old_name:
+            return
+
+        try:
+            existing_projects = set(manager.get_qgis_projects())
+        except Exception as exception:  # noqa: BLE001 - surfaced to the user
+            self._report_project_error("Rename Project Failed", exception)
+            return
+
+        if new_name in existing_projects:
+            QMessageBox.warning(
+                parent,
+                "GeoVCS - Rename Project",
+                f"A project named '{new_name}' already exists in GeoVCS. "
+                "Choose another name.",
+            )
+            return
+
+        try:
+            with busy_cursor():
+                manager.rename_qgis_project(old_name, new_name)
+        except Exception as exception:  # noqa: BLE001 - surfaced to the user
+            self._report_project_error("Rename Project Failed", exception)
+            return
+
+        if project_name_from_uri(QgsProject.instance().fileName()) == old_name:
+            QgsProject.instance().setFileName(project_uri(new_name))
+
+        refresh_geovcs_projects()
+        refresh_geovcs_save_action()
+        iface.messageBar().pushMessage(  # type: ignore
+            "GeoVCS - Project Renamed",
+            f"Project '{old_name}' was renamed to '{new_name}'.",
+            Qgis.MessageLevel.Success,
+        )
+
+    def _delete_project(self, item: GeoVCSProjectItem):
+        manager = GeoVCSConnectionManager()
+        parent = self._project_dialog_parent()
+
+        if not manager.is_connected:
+            QMessageBox.warning(
+                parent,
+                "GeoVCS - Delete Project",
+                "Connect to a GeoVCS database before deleting a project.",
+            )
+            return
+
+        name = item.project_name
+        answer = QMessageBox.question(
+            parent,
+            "GeoVCS - Delete Project",
+            f"Are you sure you want to permanently delete project '{name}'?\n\n"
+            "This action cannot be undone.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            with busy_cursor():
+                manager.delete_qgis_project(name)
+        except Exception as exception:  # noqa: BLE001 - surfaced to the user
+            self._report_project_error("Delete Project Failed", exception)
+            return
+
+        if project_name_from_uri(QgsProject.instance().fileName()) == name:
+            # The open project no longer exists in the database. Treat it as a
+            # local, unsaved project so it can be saved again if desired.
+            QgsProject.instance().setFileName("")
+
+        refresh_geovcs_projects()
+        refresh_geovcs_save_action()
+        iface.messageBar().pushMessage(  # type: ignore
+            "GeoVCS - Project Deleted",
+            f"Project '{name}' was deleted from GeoVCS.",
+            Qgis.MessageLevel.Success,
+        )
+
+    @staticmethod
+    def _notify_project(title: str, message: str) -> None:
+        try:
+            iface.messageBar().pushMessage(  # type: ignore
+                title,
+                message,
                 Qgis.MessageLevel.Success,
             )
         except Exception:  # noqa: BLE001 - iface may be unavailable

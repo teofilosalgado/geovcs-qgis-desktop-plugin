@@ -65,9 +65,14 @@ class GeoVCSDialogSaveProject(QDialog, FORM_CLASS):
 
     @classmethod
     def execute(
-        cls, initial_name: str = "", parent=None
+        cls,
+        initial_name: str = "",
+        parent=None,
+        window_title: str | None = None,
     ) -> tuple[str | None, bool]:
         dialog = cls(parent)
+        if window_title:
+            dialog.setWindowTitle(window_title)
         dialog._load_data(initial_name)
 
         try:

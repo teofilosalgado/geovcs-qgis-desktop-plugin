@@ -702,6 +702,21 @@ class GeoVCSConnectionManager(metaclass=GeoVCSConnectionManagerMetaclass):
             )
         )
 
+    def rename_qgis_project(self, old_name: str, new_name: str) -> None:
+        old_name = (old_name or "").strip()
+        new_name = (new_name or "").strip()
+        if not old_name or not new_name:
+            raise RuntimeError(
+                "Both the current and the new project names are required."
+            )
+
+        self._execute(
+            query.UPDATE__QGIS_PROJECT_NAME.substitute(
+                old_name=_escape_sql_literal(old_name),
+                new_name=_escape_sql_literal(new_name),
+            )
+        )
+
     def delete_qgis_project(self, name: str) -> None:
         self._execute(
             query.DELETE__QGIS_PROJECT.substitute(name=_escape_sql_literal(name))

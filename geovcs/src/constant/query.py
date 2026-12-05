@@ -206,6 +206,15 @@ UPSERT__QGIS_PROJECT_CONTENT = Template(
 """
 )
 
+UPDATE__QGIS_PROJECT_NAME = Template(
+    # sql
+    """
+    UPDATE _qgis_projects
+    SET name = '$new_name'
+    WHERE name = '$old_name'
+"""
+)
+
 DELETE__QGIS_PROJECT = Template(
     # sql
     """
