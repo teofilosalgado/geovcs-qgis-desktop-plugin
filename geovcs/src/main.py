@@ -1,7 +1,7 @@
 from qgis.core import Qgis, QgsApplication, QgsMessageLog, QgsProject
 from qgis.gui import QgisInterface, QgsGui
 from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtWidgets import QAction, QMessageBox, QToolBar
+from qgis.PyQt.QtWidgets import QAction, QLabel, QMessageBox, QToolBar
 
 from geovcs.src.browser import GeoVCSDataItemGuiProvider, GeoVCSDataItemProvider
 from geovcs.src.form import GeoVCSDialogSaveProject
@@ -62,6 +62,13 @@ class GeoVCS:
         self.iface.addDockWidget(
             Qt.DockWidgetArea.RightDockWidgetArea, self.dock_version_manager
         )
+
+        # Setup label
+        label = QLabel("GeoVCS")
+        label.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+        label.setStyleSheet("padding: 0 6px; font-weight: normal;")
+        if self.toolbar:
+            self.toolbar.addWidget(label)
 
         # Setup action_show_dock
         self.action_show_dock = self.dock_version_manager.toggleViewAction()
@@ -134,7 +141,7 @@ class GeoVCS:
         initial_name = self._default_project_name()
 
         while True:
-            name, ok = GeoVCSDialogSaveProject.execute(initial_name, parent)
+            name, ok = GeoVCSDialogSaveProject.execute(initial_name)
             if not ok or not name:
                 return
 
@@ -213,6 +220,7 @@ class GeoVCS:
         data_item_provider_registry = QgsApplication.dataItemProviderRegistry()
         data_item_gui_provider_registry = QgsGui.dataItemGuiProviderRegistry()
 
+        # Disconnect signals
         try:
             QgsProject.instance().fileNameChanged.disconnect(
                 self._on_project_file_name_changed
@@ -220,6 +228,7 @@ class GeoVCS:
         except Exception:  # noqa: BLE001 - unloading must always finish
             pass
 
+        # Unload action_save_project
         if self.action_save_project:
             self.iface.removePluginMenu("&GeoVCS", self.action_save_project)
             if self.toolbar:
@@ -227,19 +236,25 @@ class GeoVCS:
             self.action_save_project.deleteLater()
             self.action_save_project = None
 
+        # Unload action_show_dock
         if self.action_show_dock:
             self.iface.removePluginMenu("&GeoVCS", self.action_show_dock)
-        if self.toolbar and main_window:
-            if self.action_show_dock:
+            if self.toolbar:
                 self.toolbar.removeAction(self.action_show_dock)
-            main_window.removeToolBar(self.toolbar)
-            self.toolbar = None
+            self.action_show_dock.deleteLater()
+            self.action_show_dock = None
 
+        # Unload toolbar
+        main_window.removeToolBar(self.toolbar)
+        self.toolbar = None
+
+        # Unload dock
         if self.dock_version_manager:
             self.iface.removeDockWidget(self.dock_version_manager)
             self.dock_version_manager.deleteLater()
             self.dock_version_manager = None
 
+        # Unload project storage
         if self.project_storage:
             try:
                 QgsApplication.projectStorageRegistry().unregisterProjectStorage(
@@ -249,10 +264,12 @@ class GeoVCS:
                 pass
             self.project_storage = None
 
+        # Unload browser
         if self.data_item_provider and data_item_provider_registry:
             data_item_provider_registry.removeProvider(self.data_item_provider)
             self.data_item_provider = None
 
+        # Unload data provider
         if self.data_item_gui_provider and data_item_gui_provider_registry:
             data_item_gui_provider_registry.removeProvider(self.data_item_gui_provider)
             self.data_item_gui_provider = None

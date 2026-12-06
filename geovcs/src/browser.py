@@ -21,10 +21,9 @@ from geovcs.src.form import (
     GeoVCSDialogConnectionCreate,
     GeoVCSDialogConnectionEdit,
     GeoVCSDialogHistory,
-    GeoVCSDialogSaveProject,
+    GeoVCSDialogRenameProject,
 )
 from geovcs.src.model import (
-    GeoVCSConnection,
     GeoVCSConnectionManager,
     GeoVCSLayer,
 )
@@ -105,14 +104,13 @@ class GeoVCSLayerGroupItem(QgsDataCollectionItem):
         items: list[GeoVCSLayerItem] = []
 
         try:
-            manager = GeoVCSConnectionManager()
-            if not manager.is_connected:
+            if not GeoVCSConnectionManager().is_connected:
                 self.setState(Qgis.BrowserItemState.Populated)
                 return []
 
             # ``get_layers`` yields plain snapshots; the underlying OGR layer
             # objects stay owned by the dataset and are never leaked here.
-            for layer in manager.get_layers():
+            for layer in GeoVCSConnectionManager().get_layers():
                 item = GeoVCSLayerItem(
                     self,
                     GeoVCSLayer(
@@ -138,15 +136,12 @@ class GeoVCSLayerGroupItem(QgsDataCollectionItem):
                 "GeoVCS",
                 Qgis.MessageLevel.Critical,
             )
-            try:
-                iface.messageBar().pushMessage(
-                    "GeoVCS - Unable to Load Layers",
-                    f"{type(exception).__name__}: {exception}",
-                    Qgis.MessageLevel.Critical,
-                    10,
-                )
-            except Exception:  # noqa: BLE001 - iface may be unavailable
-                pass
+            iface.messageBar().pushMessage(
+                "GeoVCS - Unable to Load Layers",
+                f"{type(exception).__name__}: {exception}",
+                Qgis.MessageLevel.Critical,
+                10,
+            )
             items = []
 
         self.setState(Qgis.BrowserItemState.Populated)
@@ -177,11 +172,10 @@ class GeoVCSProjectGroupItem(QgsDataCollectionItem):
         self._update_icon()
 
     def _update_icon(self) -> None:
-        manager = GeoVCSConnectionManager()
         has_table = False
-        if manager.is_connected:
+        if GeoVCSConnectionManager().is_connected:
             try:
-                has_table = manager.has_qgis_projects_table()
+                has_table = GeoVCSConnectionManager().has_qgis_projects_table()
             except Exception:  # noqa: BLE001 - icon state is best effort
                 has_table = False
 
@@ -209,9 +203,11 @@ class GeoVCSProjectGroupItem(QgsDataCollectionItem):
 
         items: list[GeoVCSProjectItem] = []
         try:
-            manager = GeoVCSConnectionManager()
-            if manager.is_connected and manager.has_qgis_projects_table():
-                for project_name in manager.get_qgis_projects():
+            if (
+                GeoVCSConnectionManager().is_connected
+                and GeoVCSConnectionManager().has_qgis_projects_table()
+            ):
+                for project_name in GeoVCSConnectionManager().get_qgis_projects():
                     items.append(
                         GeoVCSProjectItem(
                             self,
@@ -384,7 +380,7 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
 
         if isinstance(item, GeoVCSProjectGroupItem) and (
             GeoVCSConnectionManager().is_connected
-            and not self._has_qgis_projects_table()
+            and not GeoVCSConnectionManager().has_qgis_projects_table()
         ):
             action_create_projects = QAction(
                 QgsApplication.getThemeIcon("/mActionAdd.svg"),
@@ -400,27 +396,20 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
         item.refresh()
         refresh_geovcs_save_action()
 
-    @staticmethod
-    def _has_qgis_projects_table() -> bool:
-        manager = GeoVCSConnectionManager()
-        if not manager.is_connected:
-            return False
-        try:
-            return manager.has_qgis_projects_table()
-        except Exception:  # noqa: BLE001 - menu building is best effort
-            return False
-
     def _create_qgis_projects_table(self, item: QgsDataItem):
-        manager = GeoVCSConnectionManager()
         try:
             with busy_cursor():
-                manager.create_qgis_projects_table()
+                GeoVCSConnectionManager().create_qgis_projects_table()
 
-            # Reload the Projects group so it immediately runs scenario 2 and
-            # lists any projects already present in the new table.
+            iface.messageBar().pushMessage(  # type: ignore
+                "GeoVCS - Projects Ready",
+                "The QGIS projects table and its audit triggers were created successfully.",
+                Qgis.MessageLevel.Success,
+            )
             item.depopulate()
             item.refresh()
             refresh_geovcs_save_action()
+
         except Exception as exception:  # noqa: BLE001 - surfaced to the user
             QgsMessageLog.logMessage(
                 f"Unable to create the QGIS projects table: {exception}",
@@ -432,48 +421,11 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
                 "GeoVCS - Table Creation Failed",
                 f"Could not create the QGIS projects table:\n\n{exception}",
             )
-            return
-
-        try:
-            iface.messageBar().pushMessage(  # type: ignore
-                "GeoVCS - Projects Ready",
-                "The QGIS projects table and its audit triggers were created successfully.",
-                Qgis.MessageLevel.Success,
-            )
-        except Exception:  # noqa: BLE001 - iface may be unavailable
-            pass
-
-    @staticmethod
-    def _project_dialog_parent():
-        return iface.mainWindow() if iface is not None else None
-
-    def _report_project_error(self, title: str, exception: Exception) -> None:
-        message = f"{type(exception).__name__}: {exception}"
-        QgsMessageLog.logMessage(message, "GeoVCS", Qgis.MessageLevel.Critical)
-        QMessageBox.critical(
-            self._project_dialog_parent(),
-            f"GeoVCS - {title}",
-            f"Could not complete the operation:\n\n{message}",
-        )
 
     def _rename_project(self, item: GeoVCSProjectItem):
-        manager = GeoVCSConnectionManager()
-        parent = self._project_dialog_parent()
         old_name = item.project_name
 
-        if not manager.is_connected:
-            QMessageBox.warning(
-                parent,
-                "GeoVCS - Rename Project",
-                "Connect to a GeoVCS database before renaming a project.",
-            )
-            return
-
-        new_name, ok = GeoVCSDialogSaveProject.execute(
-            old_name,
-            parent,
-            window_title="GeoVCS - Rename Project",
-        )
+        new_name, ok = GeoVCSDialogRenameProject.execute(old_name)
         if not ok or not new_name:
             return
 
@@ -482,53 +434,46 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
             return
 
         try:
-            existing_projects = set(manager.get_qgis_projects())
-        except Exception as exception:  # noqa: BLE001 - surfaced to the user
-            self._report_project_error("Rename Project Failed", exception)
-            return
+            existing_projects = set(GeoVCSConnectionManager().get_qgis_projects())
+            if new_name in existing_projects:
+                QMessageBox.warning(
+                    None,
+                    "GeoVCS - Rename Project",
+                    f"A project named '{new_name}' already exists in GeoVCS. "
+                    "Choose another name.",
+                )
+                return
 
-        if new_name in existing_projects:
-            QMessageBox.warning(
-                parent,
-                "GeoVCS - Rename Project",
-                f"A project named '{new_name}' already exists in GeoVCS. "
-                "Choose another name.",
-            )
-            return
-
-        try:
             with busy_cursor():
-                manager.rename_qgis_project(old_name, new_name)
+                GeoVCSConnectionManager().rename_qgis_project(old_name, new_name)
+
+            if project_name_from_uri(QgsProject.instance().fileName()) == old_name:
+                QgsProject.instance().setFileName(project_uri(new_name))
+
+            refresh_geovcs_projects()
+            refresh_geovcs_save_action()
+            iface.messageBar().pushMessage(  # type: ignore
+                "GeoVCS - Project Renamed",
+                f"Project '{old_name}' was renamed to '{new_name}'.",
+                Qgis.MessageLevel.Success,
+            )
+
         except Exception as exception:  # noqa: BLE001 - surfaced to the user
-            self._report_project_error("Rename Project Failed", exception)
-            return
-
-        if project_name_from_uri(QgsProject.instance().fileName()) == old_name:
-            QgsProject.instance().setFileName(project_uri(new_name))
-
-        refresh_geovcs_projects()
-        refresh_geovcs_save_action()
-        iface.messageBar().pushMessage(  # type: ignore
-            "GeoVCS - Project Renamed",
-            f"Project '{old_name}' was renamed to '{new_name}'.",
-            Qgis.MessageLevel.Success,
-        )
+            QgsMessageLog.logMessage(
+                f"Unable to rename GeoVCS project '{old_name}': {exception}",
+                "GeoVCS",
+                Qgis.MessageLevel.Critical,
+            )
+            QMessageBox.critical(
+                None,
+                "GeoVCS - Delete Project Failed",
+                f"Could not rename project '{old_name}':\n\n{exception}",
+            )
 
     def _delete_project(self, item: GeoVCSProjectItem):
-        manager = GeoVCSConnectionManager()
-        parent = self._project_dialog_parent()
-
-        if not manager.is_connected:
-            QMessageBox.warning(
-                parent,
-                "GeoVCS - Delete Project",
-                "Connect to a GeoVCS database before deleting a project.",
-            )
-            return
-
         name = item.project_name
         answer = QMessageBox.question(
-            parent,
+            self,
             "GeoVCS - Delete Project",
             f"Are you sure you want to permanently delete project '{name}'?\n\n"
             "This action cannot be undone.",
@@ -540,44 +485,33 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
 
         try:
             with busy_cursor():
-                manager.delete_qgis_project(name)
-        except Exception as exception:  # noqa: BLE001 - surfaced to the user
-            self._report_project_error("Delete Project Failed", exception)
-            return
+                GeoVCSConnectionManager().delete_qgis_project(name)
 
-        if project_name_from_uri(QgsProject.instance().fileName()) == name:
-            # The open project no longer exists in the database. Treat it as a
-            # local, unsaved project so it can be saved again if desired.
-            QgsProject.instance().setFileName("")
+            if project_name_from_uri(QgsProject.instance().fileName()) == name:
+                # The open project no longer exists in the database. Treat it as a
+                # local, unsaved project so it can be saved again if desired.
+                QgsProject.instance().setFileName("")
 
-        refresh_geovcs_projects()
-        refresh_geovcs_save_action()
-        iface.messageBar().pushMessage(  # type: ignore
-            "GeoVCS - Project Deleted",
-            f"Project '{name}' was deleted from GeoVCS.",
-            Qgis.MessageLevel.Success,
-        )
-
-    @staticmethod
-    def _notify_project(title: str, message: str) -> None:
-        try:
+            refresh_geovcs_projects()
+            refresh_geovcs_save_action()
             iface.messageBar().pushMessage(  # type: ignore
-                title,
-                message,
+                "GeoVCS - Project Deleted",
+                f"Project '{name}' was deleted from GeoVCS.",
                 Qgis.MessageLevel.Success,
             )
-        except Exception:  # noqa: BLE001 - iface may be unavailable
-            pass
+        except Exception as exception:  # noqa: BLE001 - surfaced to the user
+            QgsMessageLog.logMessage(
+                f"Unable to delete GeoVCS project '{name}': {exception}",
+                "GeoVCS",
+                Qgis.MessageLevel.Critical,
+            )
+            QMessageBox.critical(
+                None,
+                "GeoVCS - Delete Project Failed",
+                f"Could not delete project '{name}':\n\n{exception}",
+            )
 
     def _open_project(self, item: GeoVCSProjectItem):
-        if not GeoVCSConnectionManager().is_connected:
-            QMessageBox.warning(
-                None,
-                "GeoVCS - Open Project",
-                "Connect to a GeoVCS database before opening a project.",
-            )
-            return
-
         uri = project_uri(item.project_name)
         try:
             with busy_cursor():
@@ -586,6 +520,10 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
                     if iface is not None
                     else QgsProject.instance().read(uri)
                 )
+            if not opened:
+                raise RuntimeError("Failed to open project.")
+            refresh_geovcs_save_action()
+
         except Exception as exception:  # noqa: BLE001 - surfaced to the user
             QgsMessageLog.logMessage(
                 f"Unable to open GeoVCS project '{item.project_name}': {exception}",
@@ -597,36 +535,11 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
                 "GeoVCS - Open Project Failed",
                 f"Could not open project '{item.project_name}':\n\n{exception}",
             )
-            return
-
-        if not opened:
-            QMessageBox.critical(
-                None,
-                "GeoVCS - Open Project Failed",
-                f"Could not open project '{item.project_name}'.",
-            )
-            return
-
-        refresh_geovcs_save_action()
-
-    @staticmethod
-    def _refresh_version_manager():
-        """Ask any open Version Manager dock to reload after connect/disconnect."""
-        refresh_version_manager_dock()
 
     def _manage_connection(self, item: GeoVCSConnectionsRootItem):
-        manager = GeoVCSConnectionManager()
-        was_connected = manager.is_connected
-
+        was_connected = GeoVCSConnectionManager().is_connected
         if was_connected:
-            current = GeoVCSConnection(
-                host=manager.host or "",
-                port=manager.port or "",
-                database=manager.database or "",
-                branch=manager.branch or "",
-                auth_config_id=manager.auth_config_id or "",
-            )
-            connection, ok = GeoVCSDialogConnectionEdit.execute_for(current)
+            connection, ok = GeoVCSDialogConnectionEdit.execute()
         else:
             connection, ok = GeoVCSDialogConnectionCreate.execute()
 
@@ -634,26 +547,7 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
             return
 
         try:
-            manager.connect(connection)
-        except Exception as exception:  # noqa: BLE001 - surfaced to the user
-            QgsMessageLog.logMessage(
-                f"Database connection failed: {exception}",
-                "GeoVCS",
-                Qgis.MessageLevel.Critical,
-            )
-            try:
-                iface.messageBar().pushMessage(
-                    "GeoVCS - Connection Failed",
-                    f"{type(exception).__name__}: {exception}",
-                    Qgis.MessageLevel.Critical,
-                    10,
-                )
-            except Exception:  # noqa: BLE001 - iface may be unavailable
-                pass
-            item.refresh()
-            return
-
-        try:
+            GeoVCSConnectionManager().connect(connection)
             iface.messageBar().pushMessage(  # type: ignore
                 "GeoVCS - Connection Updated"
                 if was_connected
@@ -662,11 +556,23 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
                 f"{'updated' if was_connected else 'created'} successfully.",
                 Qgis.MessageLevel.Success,
             )
-        except Exception:  # noqa: BLE001 - iface may be unavailable
-            pass
+
+        except Exception as exception:  # noqa: BLE001 - surfaced to the user
+            QgsMessageLog.logMessage(
+                f"Database connection failed: {exception}",
+                "GeoVCS",
+                Qgis.MessageLevel.Critical,
+            )
+            iface.messageBar().pushMessage(
+                "GeoVCS - Connection Failed",
+                f"{type(exception).__name__}: {exception}",
+                Qgis.MessageLevel.Critical,
+                10,
+            )
+
         item.refresh()
         refresh_geovcs_save_action()
-        self._refresh_version_manager()
+        refresh_version_manager_dock()
 
     def _disconnect(self, item: GeoVCSConnectionsRootItem):
         try:
@@ -687,10 +593,11 @@ class GeoVCSDataItemGuiProvider(QgsDataItemGuiProvider):
             )
         except Exception:  # noqa: BLE001 - iface may be unavailable
             pass
+
         item.depopulate()
         item.refresh()
         refresh_geovcs_save_action()
-        self._refresh_version_manager()
+        refresh_version_manager_dock()
 
     def _history(self, item: GeoVCSConnectionsRootItem):
         dialog = GeoVCSDialogHistory()

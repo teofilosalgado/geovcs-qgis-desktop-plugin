@@ -107,8 +107,7 @@ class GeoVCSDialogConnection(QDialog, FORM_CLASS):
         QMessageBox.critical(
             self,
             "Connection Error",
-            result.message
-            or "Check your credentials and server availability.",
+            result.message or "Check your credentials and server availability.",
         )
         return False
 
@@ -117,9 +116,7 @@ class GeoVCSDialogConnection(QDialog, FORM_CLASS):
         # children of this dialog and would become unresponsive too. Keep the
         # Cancel button active so the user can always abandon a slow test.
         self.button_test.setEnabled(not busy)
-        ok_button = self.dialog_button_box.button(
-            QDialogButtonBox.StandardButton.Ok
-        )
+        ok_button = self.dialog_button_box.button(QDialogButtonBox.StandardButton.Ok)
         if ok_button is not None:
             ok_button.setEnabled(not busy)
 
@@ -156,14 +153,6 @@ class GeoVCSDialogConnection(QDialog, FORM_CLASS):
         if manager.auth_config_id:
             self.auth_settings.setConfigId(manager.auth_config_id)
 
-    def _load_data(self, data: GeoVCSConnection):
-        self.edit_host.setText(data.host or "")
-        self.edit_port.setText(data.port or "")
-        self.edit_database.setText(data.database or "")
-        self.edit_branch.setText(data.branch or "")
-        if data.auth_config_id:
-            self.auth_settings.setConfigId(data.auth_config_id)
-
     @classmethod
     def execute(cls, parent=None) -> tuple[GeoVCSConnection | None, bool]:
         dialog = cls(parent)
@@ -190,16 +179,3 @@ class GeoVCSDialogConnectionEdit(GeoVCSDialogConnection):
     def __init__(self, data: GeoVCSConnection, parent=None):
         super().__init__(parent)
         self.setWindowTitle("GeoVCS - Edit Connection")
-        self._load_data(data)
-
-    @classmethod
-    def execute_for(
-        cls, data: GeoVCSConnection, parent=None
-    ) -> tuple[GeoVCSConnection | None, bool]:
-        dialog = cls(data, parent)
-        try:
-            if dialog.exec() == QDialog.DialogCode.Accepted:
-                return dialog._get_data(), True
-            return None, False
-        finally:
-            dialog.deleteLater()

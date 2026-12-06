@@ -7,7 +7,7 @@ from qgis.PyQt.QtWidgets import QDialog, QMessageBox
 
 from geovcs.src.constant import FORM_DIRECTORY_PATH
 
-FORM_FILE = os.path.join(FORM_DIRECTORY_PATH, "dialog_save_project.ui")
+FORM_FILE = os.path.join(FORM_DIRECTORY_PATH, "dialog_project.ui")
 
 FORM_CLASS, _ = uic.loadUiType(FORM_FILE)
 
@@ -15,7 +15,7 @@ PROJECT_NAME_MAX_LENGTH = 255
 PROJECT_NAME_PATTERN = QRegularExpression(r"^[^./\\]{1,255}$")
 
 
-class GeoVCSDialogSaveProject(QDialog, FORM_CLASS):
+class GeoVCSDialogProject(QDialog, FORM_CLASS):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setupUi(self)
@@ -64,15 +64,8 @@ class GeoVCSDialogSaveProject(QDialog, FORM_CLASS):
         return True
 
     @classmethod
-    def execute(
-        cls,
-        initial_name: str = "",
-        parent=None,
-        window_title: str | None = None,
-    ) -> tuple[str | None, bool]:
+    def execute(cls, initial_name: str = "", parent=None) -> tuple[str | None, bool]:
         dialog = cls(parent)
-        if window_title:
-            dialog.setWindowTitle(window_title)
         dialog._load_data(initial_name)
 
         try:
@@ -88,3 +81,15 @@ class GeoVCSDialogSaveProject(QDialog, FORM_CLASS):
     def _load_data(self, initial_name: str):
         self.edit_project_name.setText(initial_name or "")
         self.edit_project_name.selectAll()
+
+
+class GeoVCSDialogSaveProject(GeoVCSDialogProject):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("GeoVCS - Save Project")
+
+
+class GeoVCSDialogRenameProject(GeoVCSDialogProject):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("GeoVCS - Rename Project")

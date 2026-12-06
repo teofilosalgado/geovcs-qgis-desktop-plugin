@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0" encoding="UTF-8" ?>
 <ui version="4.0">
  <class>Dialog</class>
  <widget class="QDialog" name="Dialog">
@@ -63,7 +63,8 @@
       </sizepolicy>
      </property>
      <property name="text">
-      <string>Project names cannot contain dots (.), forward slashes (/), or backslashes (\).</string>
+      <string
+                        >Project names cannot contain dots (.), forward slashes (/), or backslashes (\).</string>
      </property>
      <property name="wordWrap">
       <bool>true</bool>
@@ -76,13 +77,14 @@
       <enum>Qt::Orientation::Horizontal</enum>
      </property>
      <property name="standardButtons">
-      <set>QDialogButtonBox::StandardButton::Cancel|QDialogButtonBox::StandardButton::Ok</set>
+      <set
+                        >QDialogButtonBox::StandardButton::Cancel|QDialogButtonBox::StandardButton::Ok</set>
      </property>
     </widget>
    </item>
   </layout>
  </widget>
- <resources/>
+ <resources />
  <connections>
   <connection>
    <sender>buttonBox</sender>
