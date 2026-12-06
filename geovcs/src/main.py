@@ -83,16 +83,13 @@ class GeoVCS:
             "Save Project to GeoVCS...",
             self.iface.mainWindow(),
         )
-        if self.action_save_project:
+        if self.action_save_project and self.toolbar:
             self.action_save_project.setObjectName("GeoVCSSaveProjectAction")
             self.action_save_project.setToolTip(
                 "Save the current project to the GeoVCS database."
             )
-            self.action_save_project.triggered.connect(
-                self._save_project_to_geovcs
-            )
-            if self.toolbar:
-                self.toolbar.addAction(self.action_save_project)
+            self.action_save_project.triggered.connect(self._save_project_to_geovcs)
+            self.toolbar.addAction(self.action_save_project)
             self.iface.addPluginToMenu("&GeoVCS", self.action_save_project)
 
         # Keep the save action in sync when projects are opened, created or
